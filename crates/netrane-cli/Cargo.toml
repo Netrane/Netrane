@@ -1,0 +1,12 @@
+[package]
+name = "netrane-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+netrane-core = { path = "../netrane-core" }
+
+[[bin]]
+name = "netrane"
+path = "src/main.rs"
