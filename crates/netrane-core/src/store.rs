@@ -20,7 +20,9 @@ fn validate_size(input: &str) -> io::Result<()> {
 }
 
 fn validate(settings: Settings) -> io::Result<Settings> {
-    settings.validate().map_err(|error| invalid(error.to_string()))?;
+    settings
+        .validate()
+        .map_err(|error| invalid(error.to_string()))?;
     Ok(settings)
 }
 
@@ -45,7 +47,8 @@ pub fn decode_json(input: &str) -> io::Result<Settings> {
 }
 
 fn is_json(path: &Path) -> bool {
-    path.extension().is_some_and(|extension| extension == "json")
+    path.extension()
+        .is_some_and(|extension| extension == "json")
 }
 
 pub fn encode_for_path(path: &Path, settings: &Settings) -> io::Result<String> {
@@ -200,7 +203,9 @@ mod tests {
 
     #[test]
     fn accepts_toml_inline_comments() {
-        let text = encode(&Settings::default()).unwrap().replace("schema_version = 1", "schema_version = 1 # version");
+        let text = encode(&Settings::default())
+            .unwrap()
+            .replace("schema_version = 1", "schema_version = 1 # version");
         assert_eq!(decode(&text).unwrap(), Settings::default());
     }
 

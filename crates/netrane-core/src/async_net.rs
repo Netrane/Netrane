@@ -114,11 +114,21 @@ impl AsyncUdp {
     }
 
     pub async fn recv_from(&self, buffer: &mut [u8]) -> io::Result<(usize, SocketAddr)> {
-        bounded(&self.token, self.timeouts.read, self.socket.recv_from(buffer)).await
+        bounded(
+            &self.token,
+            self.timeouts.read,
+            self.socket.recv_from(buffer),
+        )
+        .await
     }
 
     pub async fn send_to(&self, buffer: &[u8], target: SocketAddr) -> io::Result<usize> {
-        bounded(&self.token, self.timeouts.write, self.socket.send_to(buffer, target)).await
+        bounded(
+            &self.token,
+            self.timeouts.write,
+            self.socket.send_to(buffer, target),
+        )
+        .await
     }
 }
 
@@ -132,8 +142,13 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let budget = Budget::new(1);
         let token = CancellationToken::new();
-        let manager = AsyncSocketManager::new(budget.clone(), token.clone(), SocketTimeouts::default()).unwrap();
-        let mut connection = manager.connect_tcp(listener.local_addr().unwrap()).await.unwrap();
+        let manager =
+            AsyncSocketManager::new(budget.clone(), token.clone(), SocketTimeouts::default())
+                .unwrap();
+        let mut connection = manager
+            .connect_tcp(listener.local_addr().unwrap())
+            .await
+            .unwrap();
         let (mut peer, _) = listener.accept().await.unwrap();
         peer.write_all(b"x").await.unwrap();
         let mut buffer = [0; 1];
@@ -154,11 +169,22 @@ mod tests {
     #[tokio::test]
     async fn udp_exchange_and_budget_release() {
         let budget = Budget::new(2);
-        let manager = AsyncSocketManager::new(budget.clone(), CancellationToken::new(), SocketTimeouts::default()).unwrap();
+        let manager = AsyncSocketManager::new(
+            budget.clone(),
+            CancellationToken::new(),
+            SocketTimeouts::default(),
+        )
+        .unwrap();
         let address = "127.0.0.1:0".parse().unwrap();
         let sender = manager.bind_udp(address).await.unwrap();
         let receiver = manager.bind_udp(address).await.unwrap();
-        assert_eq!(sender.send_to(b"x", receiver.local_addr().unwrap()).await.unwrap(), 1);
+        assert_eq!(
+            sender
+                .send_to(b"x", receiver.local_addr().unwrap())
+                .await
+                .unwrap(),
+            1
+        );
         let mut buffer = [0; 1];
         assert_eq!(receiver.recv_from(&mut buffer).await.unwrap().0, 1);
         assert_eq!(&buffer, b"x");
@@ -170,21 +196,42 @@ mod tests {
 
     #[tokio::test]
     async fn pending_udp_read_times_out() {
-        let manager = AsyncSocketManager::new(Budget::new(1), CancellationToken::new(), SocketTimeouts {
-            read: Duration::from_millis(20),
-            ..SocketTimeouts::default()
-        }).unwrap();
-        let receiver = manager.bind_udp("127.0.0.1:0".parse().unwrap()).await.unwrap();
-        assert_eq!(receiver.recv_from(&mut [0; 1]).await.unwrap_err().kind(), io::ErrorKind::TimedOut);
+        let manager = AsyncSocketManager::new(
+            Budget::new(1),
+            CancellationToken::new(),
+            SocketTimeouts {
+                read: Duration::from_millis(20),
+                ..SocketTimeouts::default()
+            },
+        )
+        .unwrap();
+        let receiver = manager
+            .bind_udp("127.0.0.1:0".parse().unwrap())
+            .await
+            .unwrap();
+        assert_eq!(
+            receiver.recv_from(&mut [0; 1]).await.unwrap_err().kind(),
+            io::ErrorKind::TimedOut
+        );
     }
 
     #[tokio::test]
     async fn cancelled_manager_refuses_new_connections() {
         let token = CancellationToken::new();
         let budget = Budget::new(1);
-        let manager = AsyncSocketManager::new(budget.clone(), token.clone(), SocketTimeouts::default()).unwrap();
+        let manager =
+            AsyncSocketManager::new(budget.clone(), token.clone(), SocketTimeouts::default())
+                .unwrap();
         token.cancel();
-        assert_eq!(manager.connect_tcp("127.0.0.1:1".parse().unwrap()).await.err().unwrap().kind(), io::ErrorKind::Interrupted);
+        assert_eq!(
+            manager
+                .connect_tcp("127.0.0.1:1".parse().unwrap())
+                .await
+                .err()
+                .unwrap()
+                .kind(),
+            io::ErrorKind::Interrupted
+        );
         assert_eq!(budget.active(), 0);
     }
 }
