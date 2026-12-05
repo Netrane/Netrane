@@ -36,6 +36,10 @@ Schema 1 uses TOML or JSON (selected by the .json extension; otherwise TOML). Ex
 
 The core library includes cooperative cancellation, a shared concurrency budget with RAII permits, bounded TCP connection attempts, TCP/UDP socket timeouts and loopback tests. The original synchronous socket manager remains available. The Tokio manager supports cancellable TCP connection and bounded read/write operations; it uses the same shared resource budget. It does not interrupt the synchronous manager's blocking calls. No system networking configuration is modified. Public network engines remain unimplemented.
 
+## Async task supervision
+
+The shared TaskGroup bounds the number of Tokio tasks, collects completion, failure, cancellation and panic counts, requests cooperative shutdown and aborts remaining asynchronous tasks after a configurable grace period. A separate abort deadline reports tasks that have not terminated; blocking work is not guaranteed to stop. The async socket manager records aggregate TCP/UDP opens and successful read/write byte counts, shared by clones. Counters are process-local, not system-wide traffic statistics. No addresses or payloads are collected. IPv6 loopback is tested where supported.
+
 ## Container
 
 ```sh

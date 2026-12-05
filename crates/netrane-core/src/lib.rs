@@ -7,7 +7,9 @@ pub mod events;
 pub mod net;
 pub mod resources;
 pub mod runtime;
+pub mod statistics;
 pub mod store;
+pub mod task_group;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Platform {
