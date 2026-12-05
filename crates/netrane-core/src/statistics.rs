@@ -44,7 +44,9 @@ impl NetworkStats {
     }
 
     pub(crate) fn written(&self, bytes: usize) {
-        self.0.bytes_written.fetch_add(bytes as u64, Ordering::Relaxed);
+        self.0
+            .bytes_written
+            .fetch_add(bytes as u64, Ordering::Relaxed);
     }
 }
 
