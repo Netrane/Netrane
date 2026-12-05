@@ -1,7 +1,8 @@
 #![forbid(unsafe_code)]
 
 use netrane_core::config::{BackendAvailability, Settings, select_backend};
-use netrane_core::{CAPABILITIES, Platform};
+use netrane_core::{CAPABILITIES, Platform, store};
+use std::path::Path;
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
@@ -26,12 +27,13 @@ fn main() -> ExitCode {
             _ => invalid(),
         },
         [command, rest @ ..] if command == "settings" => settings(rest),
+        [command, rest @ ..] if command == "config" => config_command(rest),
         _ => invalid(),
     }
 }
 
 fn help() -> ExitCode {
-    println!("Netrane\nUsage: netrane <capabilities|version|settings|help>");
+    println!("Netrane\nUsage: netrane <capabilities|version|settings|config|help>");
     ExitCode::SUCCESS
 }
 
@@ -71,6 +73,53 @@ fn settings(args: &[String]) -> ExitCode {
         }
         Err(error) => {
             eprintln!("{error}");
+            ExitCode::from(2)
+        }
+    }
+}
+
+fn config_command(args: &[String]) -> ExitCode {
+    let result = match args {
+        [action, path] if action == "init" => {
+            store::initialize(Path::new(path), &Settings::default())
+        }
+        [action, path] if action == "show" => {
+            store::load(Path::new(path)).and_then(|settings| {
+                print!("{}", store::encode(&settings)?);
+                Ok(())
+            })
+        }
+        [action, path] if action == "validate" => {
+            store::load(Path::new(path)).map(|_| println!("valid configuration"))
+        }
+        [action, path, backend] if action == "set-backend" => {
+            let path = Path::new(path);
+            store::load(path).and_then(|mut settings| {
+                settings.backend = backend.parse().map_err(std::io::Error::other)?;
+                store::save(path, &settings)
+            })
+        }
+        [action, path, value] if action == "set-driverless" || action == "set-rollback" => {
+            let path = Path::new(path);
+            store::load(path).and_then(|mut settings| {
+                let enabled = value.parse::<bool>().map_err(std::io::Error::other)?;
+                if action == "set-driverless" {
+                    settings.driver_disabled = enabled;
+                } else {
+                    settings.rollback_on_failure = enabled;
+                }
+                store::save(path, &settings)
+            })
+        }
+        _ => {
+            eprintln!("Usage: netrane config <init|show|validate|set-backend|set-driverless|set-rollback> <path> [value]");
+            return ExitCode::from(2);
+        }
+    };
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("configuration: {error}");
             ExitCode::from(2)
         }
     }

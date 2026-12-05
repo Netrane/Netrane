@@ -1,6 +1,8 @@
 #![forbid(unsafe_code)]
 
 pub mod config;
+pub mod events;
+pub mod store;
 pub mod runtime;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -1,3 +1,4 @@
+use crate::events::{Event, EventKind, EventLog};
 use std::fmt;
 
 /// Modules must support cleanup after a failed or partial start.
@@ -35,6 +36,7 @@ struct Entry {
 #[derive(Default)]
 pub struct Runtime {
     entries: Vec<Entry>,
+    events: EventLog,
 }
 
 impl Runtime {
@@ -54,11 +56,16 @@ impl Runtime {
         {
             return Err("module name is empty or already registered".into());
         }
+        self.events.record(module.name(), EventKind::Registered);
         self.entries.push(Entry {
             module,
             state: State::Stopped,
         });
         Ok(())
+    }
+
+    pub fn events(&self) -> impl Iterator<Item = &Event> {
+        self.events.iter()
     }
 
     pub fn states(&self) -> impl Iterator<Item = (&str, State)> {
@@ -89,31 +96,35 @@ impl Runtime {
             // Mark before invoking start so a partial initialization is cleaned up.
             entry.state = State::CleanupRequired;
             started.push(index);
+            self.events.record(entry.module.name(), EventKind::Starting);
             if let Err(detail) = entry.module.start() {
+                self.events.record(entry.module.name(), EventKind::StartFailed);
                 let mut failures = vec![Failure {
                     module: entry.module.name().to_owned(),
                     operation: "start",
                     detail,
                 }];
                 for index in started.into_iter().rev() {
-                    if let Err(failure) = stop_entry(&mut self.entries[index]) {
+                    if let Err(failure) = stop_entry(&mut self.entries[index], &mut self.events) {
                         failures.push(failure);
                     }
                 }
                 return Err(failures);
             }
             entry.state = State::Running;
+            self.events.record(entry.module.name(), EventKind::Started);
         }
         Ok(())
     }
 
     /// Attempts cleanup of every active entry in reverse registration order.
     pub fn stop_all(&mut self) -> Result<(), Vec<Failure>> {
+        let events = &mut self.events;
         let failures: Vec<_> = self
             .entries
             .iter_mut()
             .rev()
-            .filter_map(|entry| stop_entry(entry).err())
+            .filter_map(|entry| stop_entry(entry, events).err())
             .collect();
         if failures.is_empty() {
             Ok(())
@@ -123,21 +134,26 @@ impl Runtime {
     }
 }
 
-fn stop_entry(entry: &mut Entry) -> Result<(), Failure> {
+fn stop_entry(entry: &mut Entry, events: &mut EventLog) -> Result<(), Failure> {
     if entry.state == State::Stopped {
         return Ok(());
     }
     entry.state = State::CleanupRequired;
+    events.record(entry.module.name(), EventKind::Stopping);
     match entry.module.stop() {
         Ok(()) => {
             entry.state = State::Stopped;
+            events.record(entry.module.name(), EventKind::Stopped);
             Ok(())
         }
-        Err(detail) => Err(Failure {
-            module: entry.module.name().to_owned(),
-            operation: "stop",
-            detail,
-        }),
+        Err(detail) => {
+            events.record(entry.module.name(), EventKind::StopFailed);
+            Err(Failure {
+                module: entry.module.name().to_owned(),
+                operation: "stop",
+                detail,
+            })
+        }
     }
 }
 
@@ -215,6 +231,8 @@ mod tests {
         runtime.register(mock("b", &events, true, false)).unwrap();
         let failures = runtime.start_all().unwrap_err();
         assert_eq!(failures[0].module, "b");
+        assert!(runtime.events().any(|event| event.kind == EventKind::StartFailed));
+        assert_eq!(runtime.events().last().unwrap().kind, EventKind::Stopped);
         assert_eq!(*events.borrow(), ["start a", "start b", "stop b", "stop a"]);
         assert!(runtime.states().all(|(_, state)| state == State::Stopped));
     }

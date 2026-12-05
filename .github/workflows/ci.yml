@@ -25,3 +25,4 @@ jobs:
       - run: docker build -t netrane:ci .
       - run: docker run --rm --cap-drop=ALL --read-only netrane:ci capabilities
       - run: docker run --rm --cap-drop=ALL --read-only netrane:ci settings auto --driverless
+      - run: docker run --rm --cap-drop=ALL --read-only --tmpfs /tmp netrane:ci config init /tmp/netrane.toml
