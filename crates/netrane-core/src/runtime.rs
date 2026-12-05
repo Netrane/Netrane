@@ -160,7 +160,9 @@ mod tests {
         }
 
         fn start(&mut self) -> Result<(), String> {
-            self.events.borrow_mut().push(format!("start {}", self.name));
+            self.events
+                .borrow_mut()
+                .push(format!("start {}", self.name));
             if self.fail_start {
                 Err("start failed".into())
             } else {
