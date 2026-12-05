@@ -2,8 +2,8 @@
 
 pub mod config;
 pub mod events;
-pub mod store;
 pub mod runtime;
+pub mod store;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Platform {

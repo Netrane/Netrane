@@ -13,7 +13,9 @@ fn invalid(message: impl Into<String>) -> io::Error {
 }
 
 pub fn encode(settings: &Settings) -> io::Result<String> {
-    settings.validate().map_err(|error| invalid(error.to_string()))?;
+    settings
+        .validate()
+        .map_err(|error| invalid(error.to_string()))?;
     Ok(format!(
         "schema_version = {}\nbackend = \"{}\"\nrollback_on_failure = {}\ndriver_disabled = {}\n",
         settings.schema_version,
@@ -42,7 +44,11 @@ pub fn decode(input: &str) -> io::Result<Settings> {
         let value = value.trim();
         match key.trim() {
             "schema_version" if schema_version.is_none() => {
-                schema_version = Some(value.parse::<u32>().map_err(|_| invalid("invalid schema"))?);
+                schema_version = Some(
+                    value
+                        .parse::<u32>()
+                        .map_err(|_| invalid("invalid schema"))?,
+                );
             }
             "backend" if backend.is_none() => {
                 let name = value
@@ -60,7 +66,12 @@ pub fn decode(input: &str) -> io::Result<Settings> {
             "driver_disabled" if driver_disabled.is_none() => {
                 driver_disabled = Some(parse_bool(value)?);
             }
-            _ => return Err(invalid(format!("unknown or duplicate key at line {}", index + 1))),
+            _ => {
+                return Err(invalid(format!(
+                    "unknown or duplicate key at line {}",
+                    index + 1
+                )));
+            }
         }
     }
     let settings = Settings {
@@ -70,7 +81,9 @@ pub fn decode(input: &str) -> io::Result<Settings> {
             .ok_or_else(|| invalid("missing rollback_on_failure"))?,
         driver_disabled: driver_disabled.ok_or_else(|| invalid("missing driver_disabled"))?,
     };
-    settings.validate().map_err(|error| invalid(error.to_string()))?;
+    settings
+        .validate()
+        .map_err(|error| invalid(error.to_string()))?;
     Ok(settings)
 }
 
@@ -103,15 +116,24 @@ pub fn save(path: &Path, settings: &Settings) -> io::Result<()> {
 
 fn write_atomic(path: &Path, settings: &Settings, replace: bool) -> io::Result<()> {
     let contents = encode(settings)?;
-    let parent = path.parent().filter(|path| !path.as_os_str().is_empty()).unwrap_or(Path::new("."));
-    let name = path.file_name().ok_or_else(|| invalid("missing filename"))?;
+    let parent = path
+        .parent()
+        .filter(|path| !path.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let name = path
+        .file_name()
+        .ok_or_else(|| invalid("missing filename"))?;
     let mut temporary = None;
     for _ in 0..32 {
         let id = NEXT_TEMP.fetch_add(1, Ordering::Relaxed);
         let mut filename = name.to_os_string();
         filename.push(format!(".{}.{}.tmp", std::process::id(), id));
         let candidate = parent.join(filename);
-        match OpenOptions::new().write(true).create_new(true).open(&candidate) {
+        match OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&candidate)
+        {
             Ok(file) => {
                 temporary = Some((candidate, file));
                 break;
@@ -120,7 +142,8 @@ fn write_atomic(path: &Path, settings: &Settings, replace: bool) -> io::Result<(
             Err(error) => return Err(error),
         }
     }
-    let (temporary, mut file) = temporary.ok_or_else(|| invalid("temporary filename unavailable"))?;
+    let (temporary, mut file) =
+        temporary.ok_or_else(|| invalid("temporary filename unavailable"))?;
     let result = (|| {
         file.write_all(contents.as_bytes())?;
         file.sync_all()?;
@@ -147,7 +170,8 @@ mod tests {
     impl TestDir {
         fn new() -> Self {
             let id = NEXT_TEMP.fetch_add(1, Ordering::Relaxed);
-            let dir = std::env::temp_dir().join(format!("netrane-store-{}-{id}", std::process::id()));
+            let dir =
+                std::env::temp_dir().join(format!("netrane-store-{}-{id}", std::process::id()));
             fs::create_dir(&dir).unwrap();
             Self(dir)
         }

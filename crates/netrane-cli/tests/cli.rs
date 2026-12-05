@@ -66,8 +66,16 @@ fn config_persists_backend_between_processes() {
     };
     let name = path.to_str().unwrap();
     assert!(run(&["config", "init", name]).status.success());
-    assert!(run(&["config", "set-backend", name, "native"]).status.success());
-    assert!(run(&["config", "set-driverless", name, "true"]).status.success());
+    assert!(
+        run(&["config", "set-backend", name, "native"])
+            .status
+            .success()
+    );
+    assert!(
+        run(&["config", "set-driverless", name, "true"])
+            .status
+            .success()
+    );
     let result = run(&["config", "show", name]);
     assert!(result.status.success());
     let stdout = String::from_utf8(result.stdout).unwrap();

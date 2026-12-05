@@ -98,7 +98,8 @@ impl Runtime {
             started.push(index);
             self.events.record(entry.module.name(), EventKind::Starting);
             if let Err(detail) = entry.module.start() {
-                self.events.record(entry.module.name(), EventKind::StartFailed);
+                self.events
+                    .record(entry.module.name(), EventKind::StartFailed);
                 let mut failures = vec![Failure {
                     module: entry.module.name().to_owned(),
                     operation: "start",
@@ -231,7 +232,11 @@ mod tests {
         runtime.register(mock("b", &events, true, false)).unwrap();
         let failures = runtime.start_all().unwrap_err();
         assert_eq!(failures[0].module, "b");
-        assert!(runtime.events().any(|event| event.kind == EventKind::StartFailed));
+        assert!(
+            runtime
+                .events()
+                .any(|event| event.kind == EventKind::StartFailed)
+        );
         assert_eq!(runtime.events().last().unwrap().kind, EventKind::Stopped);
         assert_eq!(*events.borrow(), ["start a", "start b", "stop b", "stop a"]);
         assert!(runtime.states().all(|(_, state)| state == State::Stopped));

@@ -83,12 +83,10 @@ fn config_command(args: &[String]) -> ExitCode {
         [action, path] if action == "init" => {
             store::initialize(Path::new(path), &Settings::default())
         }
-        [action, path] if action == "show" => {
-            store::load(Path::new(path)).and_then(|settings| {
-                print!("{}", store::encode(&settings)?);
-                Ok(())
-            })
-        }
+        [action, path] if action == "show" => store::load(Path::new(path)).and_then(|settings| {
+            print!("{}", store::encode(&settings)?);
+            Ok(())
+        }),
         [action, path] if action == "validate" => {
             store::load(Path::new(path)).map(|_| println!("valid configuration"))
         }
@@ -112,7 +110,9 @@ fn config_command(args: &[String]) -> ExitCode {
             })
         }
         _ => {
-            eprintln!("Usage: netrane config <init|show|validate|set-backend|set-driverless|set-rollback> <path> [value]");
+            eprintln!(
+                "Usage: netrane config <init|show|validate|set-backend|set-driverless|set-rollback> <path> [value]"
+            );
             return ExitCode::from(2);
         }
     };
