@@ -2,7 +2,7 @@
 
 Independent Rust network toolkit for Windows, Linux, macOS and Linux containers.
 
-**Development preview:** the current build provides a shared capability model, persistent typed settings, generic module lifecycle, bounded local event history and CLI. No proxy, packet interception, driver, DNS server or GUI is implemented yet.
+**Development preview:** the current build provides a shared capability model, persistent typed settings, generic module lifecycle, bounded local event history, shared socket primitives and CLI. No proxy, packet interception, driver, DNS server or GUI is implemented yet.
 
 ## Build and test
 
@@ -31,6 +31,10 @@ netrane config validate netrane.toml
 ```
 
 Schema 1 uses a strict scalar TOML subset (four required keys, blank lines and full-line comments). Unknown, duplicate and unsupported fields fail validation. Initialization never overwrites an existing file; replacement uses a synchronized temporary file in the same directory. Use a local filesystem supporting hard links and serialize writers. Settings changes do not activate any driver. Runtime keeps a bounded in-memory history of lifecycle events; it does not store traffic.
+
+## Network foundation
+
+The core library includes cooperative cancellation, a shared concurrency budget with RAII permits, bounded TCP connection attempts, TCP/UDP socket timeouts and loopback tests. The socket manager is synchronous for now; cancelling prevents new operations but does not interrupt an already-blocking system call. No system networking configuration is modified. Public network engines remain unimplemented.
 
 ## Container
 
