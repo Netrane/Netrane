@@ -30,11 +30,11 @@ netrane config show netrane.toml
 netrane config validate netrane.toml
 ```
 
-Schema 1 uses a strict scalar TOML subset (four required keys, blank lines and full-line comments). Unknown, duplicate and unsupported fields fail validation. Initialization never overwrites an existing file; replacement uses a synchronized temporary file in the same directory. Use a local filesystem supporting hard links and serialize writers. Settings changes do not activate any driver. Runtime keeps a bounded in-memory history of lifecycle events; it does not store traffic.
+Schema 1 uses TOML or JSON (selected by the .json extension; otherwise TOML). Existing four-key TOML settings remain compatible. Unknown, duplicate and unsupported fields fail validation. Initialization never overwrites an existing file; replacement uses a synchronized temporary file in the same directory. Use a local filesystem supporting hard links and serialize writers. Settings changes do not activate any driver. Runtime keeps a bounded in-memory history of lifecycle events; it does not store traffic.
 
 ## Network foundation
 
-The core library includes cooperative cancellation, a shared concurrency budget with RAII permits, bounded TCP connection attempts, TCP/UDP socket timeouts and loopback tests. The socket manager is synchronous for now; cancelling prevents new operations but does not interrupt an already-blocking system call. No system networking configuration is modified. Public network engines remain unimplemented.
+The core library includes cooperative cancellation, a shared concurrency budget with RAII permits, bounded TCP connection attempts, TCP/UDP socket timeouts and loopback tests. The original synchronous socket manager remains available. The Tokio manager supports cancellable TCP connection and bounded read/write operations; it uses the same shared resource budget. It does not interrupt the synchronous manager's blocking calls. No system networking configuration is modified. Public network engines remain unimplemented.
 
 ## Container
 

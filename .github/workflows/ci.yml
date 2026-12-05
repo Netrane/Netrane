@@ -26,3 +26,10 @@ jobs:
       - run: docker run --rm --cap-drop=ALL --read-only netrane:ci capabilities
       - run: docker run --rm --cap-drop=ALL --read-only netrane:ci settings auto --driverless
       - run: docker run --rm --cap-drop=ALL --read-only --tmpfs /tmp netrane:ci config init /tmp/netrane.toml
+      - run: docker run --rm --cap-drop=ALL --read-only --tmpfs /tmp netrane:ci config init /tmp/netrane.json
+  msrv:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install 1.85.0 --profile minimal
+      - run: cargo +1.85.0 test --locked --workspace

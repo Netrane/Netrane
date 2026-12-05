@@ -1,5 +1,5 @@
-//! Persistent schema-1 settings. Supports only the documented scalar TOML subset.
-use crate::config::{BackendPreference, Settings};
+//! Persistent schema-1 settings with TOML and JSON serialization.
+use crate::config::Settings;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::path::Path;
@@ -12,86 +12,50 @@ fn invalid(message: impl Into<String>) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message.into())
 }
 
-pub fn encode(settings: &Settings) -> io::Result<String> {
-    settings
-        .validate()
-        .map_err(|error| invalid(error.to_string()))?;
-    Ok(format!(
-        "schema_version = {}\nbackend = \"{}\"\nrollback_on_failure = {}\ndriver_disabled = {}\n",
-        settings.schema_version,
-        settings.backend.name(),
-        settings.rollback_on_failure,
-        settings.driver_disabled,
-    ))
-}
-
-pub fn decode(input: &str) -> io::Result<Settings> {
+fn validate_size(input: &str) -> io::Result<()> {
     if input.len() as u64 > MAX_BYTES {
         return Err(invalid("configuration too large"));
     }
-    let mut schema_version = None;
-    let mut backend = None;
-    let mut rollback_on_failure = None;
-    let mut driver_disabled = None;
-    for (index, line) in input.lines().enumerate() {
-        let line = line.trim();
-        if line.is_empty() || line.starts_with('#') {
-            continue;
-        }
-        let (key, value) = line
-            .split_once('=')
-            .ok_or_else(|| invalid(format!("invalid setting at line {}", index + 1)))?;
-        let value = value.trim();
-        match key.trim() {
-            "schema_version" if schema_version.is_none() => {
-                schema_version = Some(
-                    value
-                        .parse::<u32>()
-                        .map_err(|_| invalid("invalid schema"))?,
-                );
-            }
-            "backend" if backend.is_none() => {
-                let name = value
-                    .strip_prefix('"')
-                    .and_then(|value| value.strip_suffix('"'))
-                    .ok_or_else(|| invalid("backend must be a quoted string"))?;
-                backend = Some(
-                    name.parse::<BackendPreference>()
-                        .map_err(|error| invalid(error.to_string()))?,
-                );
-            }
-            "rollback_on_failure" if rollback_on_failure.is_none() => {
-                rollback_on_failure = Some(parse_bool(value)?);
-            }
-            "driver_disabled" if driver_disabled.is_none() => {
-                driver_disabled = Some(parse_bool(value)?);
-            }
-            _ => {
-                return Err(invalid(format!(
-                    "unknown or duplicate key at line {}",
-                    index + 1
-                )));
-            }
-        }
-    }
-    let settings = Settings {
-        schema_version: schema_version.ok_or_else(|| invalid("missing schema_version"))?,
-        backend: backend.ok_or_else(|| invalid("missing backend"))?,
-        rollback_on_failure: rollback_on_failure
-            .ok_or_else(|| invalid("missing rollback_on_failure"))?,
-        driver_disabled: driver_disabled.ok_or_else(|| invalid("missing driver_disabled"))?,
-    };
+    Ok(())
+}
+
+fn validate(settings: Settings) -> io::Result<Settings> {
     settings
         .validate()
         .map_err(|error| invalid(error.to_string()))?;
     Ok(settings)
 }
 
-fn parse_bool(value: &str) -> io::Result<bool> {
-    match value {
-        "true" => Ok(true),
-        "false" => Ok(false),
-        _ => Err(invalid("expected true or false")),
+pub fn encode(settings: &Settings) -> io::Result<String> {
+    validate(*settings)?;
+    toml::to_string_pretty(settings).map_err(|error| invalid(error.to_string()))
+}
+
+pub fn decode(input: &str) -> io::Result<Settings> {
+    validate_size(input)?;
+    validate(toml::from_str(input).map_err(|error| invalid(error.to_string()))?)
+}
+
+pub fn encode_json(settings: &Settings) -> io::Result<String> {
+    validate(*settings)?;
+    serde_json::to_string_pretty(settings).map_err(|error| invalid(error.to_string()))
+}
+
+pub fn decode_json(input: &str) -> io::Result<Settings> {
+    validate_size(input)?;
+    validate(serde_json::from_str(input).map_err(|error| invalid(error.to_string()))?)
+}
+
+fn is_json(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|extension| extension == "json")
+}
+
+pub fn encode_for_path(path: &Path, settings: &Settings) -> io::Result<String> {
+    if is_json(path) {
+        encode_json(settings)
+    } else {
+        encode(settings)
     }
 }
 
@@ -100,7 +64,11 @@ pub fn load(path: &Path) -> io::Result<Settings> {
     File::open(path)?
         .take(MAX_BYTES + 1)
         .read_to_string(&mut input)?;
-    decode(&input)
+    if is_json(path) {
+        decode_json(&input)
+    } else {
+        decode(&input)
+    }
 }
 
 /// Creates a new configuration, never overwriting an existing file.
@@ -115,7 +83,7 @@ pub fn save(path: &Path, settings: &Settings) -> io::Result<()> {
 }
 
 fn write_atomic(path: &Path, settings: &Settings, replace: bool) -> io::Result<()> {
-    let contents = encode(settings)?;
+    let contents = encode_for_path(path, settings)?;
     let parent = path
         .parent()
         .filter(|path| !path.as_os_str().is_empty())
@@ -163,6 +131,7 @@ fn write_atomic(path: &Path, settings: &Settings, replace: bool) -> io::Result<(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::BackendPreference;
     use std::path::PathBuf;
 
     struct TestDir(PathBuf);
@@ -220,6 +189,24 @@ mod tests {
         save(&path, &changed).unwrap();
         assert_eq!(load(&path).unwrap(), changed);
         assert_eq!(fs::read_dir(&dir.0).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn json_roundtrip_and_validation() {
+        let dir = TestDir::new();
+        let path = dir.0.join("settings.json");
+        let settings = Settings::default();
+        initialize(&path, &settings).unwrap();
+        assert_eq!(load(&path).unwrap(), settings);
+        assert!(decode_json(r#"{"schema_version":1,"backend":"standard","rollback_on_failure":true,"driver_disabled":false,"unknown":0}"#).is_err());
+    }
+
+    #[test]
+    fn accepts_toml_inline_comments() {
+        let text = encode(&Settings::default())
+            .unwrap()
+            .replace("schema_version = 1", "schema_version = 1 # version");
+        assert_eq!(decode(&text).unwrap(), Settings::default());
     }
 
     #[test]
