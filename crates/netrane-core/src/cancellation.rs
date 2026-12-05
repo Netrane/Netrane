@@ -15,7 +15,11 @@ impl Cancellation {
     }
 
     pub fn is_cancelled(&self) -> bool {
-        *self.inner.0.lock().unwrap_or_else(|error| error.into_inner())
+        *self
+            .inner
+            .0
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
     }
 
     /// Returns true if cancelled, false if the timeout expires first.
