@@ -191,9 +191,7 @@ mod tests {
             connect: Duration::ZERO,
             ..SocketTimeouts::default()
         };
-        assert!(
-            SocketManager::new(Budget::new(1), Cancellation::default(), timeouts).is_err()
-        );
+        assert!(SocketManager::new(Budget::new(1), Cancellation::default(), timeouts).is_err());
     }
 
     #[test]
