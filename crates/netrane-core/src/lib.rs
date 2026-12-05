@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+pub mod async_net;
 pub mod cancellation;
 pub mod config;
 pub mod events;

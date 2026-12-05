@@ -84,7 +84,7 @@ fn config_command(args: &[String]) -> ExitCode {
             store::initialize(Path::new(path), &Settings::default())
         }
         [action, path] if action == "show" => store::load(Path::new(path)).and_then(|settings| {
-            print!("{}", store::encode(&settings)?);
+            print!("{}", store::encode_for_path(Path::new(path), &settings)?);
             Ok(())
         }),
         [action, path] if action == "validate" => {
