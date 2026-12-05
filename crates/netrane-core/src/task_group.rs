@@ -63,7 +63,10 @@ impl TaskGroup {
             return Err(io::Error::new(io::ErrorKind::Interrupted, "group closing"));
         }
         if self.tasks.len() >= self.limit {
-            return Err(io::Error::new(io::ErrorKind::WouldBlock, "task limit reached"));
+            return Err(io::Error::new(
+                io::ErrorKind::WouldBlock,
+                "task limit reached",
+            ));
         }
         let token = self.token.child_token();
         self.tasks.spawn(async move { task(token).await });
@@ -134,7 +137,9 @@ mod tests {
             group.spawn(|_| async { Ok(()) }).unwrap_err().kind(),
             io::ErrorKind::WouldBlock
         );
-        let report = group.shutdown(Duration::from_secs(1), Duration::from_secs(1)).await;
+        let report = group
+            .shutdown(Duration::from_secs(1), Duration::from_secs(1))
+            .await;
         assert_eq!(report.pending, 0);
         assert_eq!(report.counts.completed, 1);
         assert!(!report.forced);
@@ -148,7 +153,9 @@ mod tests {
     async fn forces_abort_of_pending_async_task() {
         let mut group = TaskGroup::new(1);
         group.spawn(|_| pending::<io::Result<()>>()).unwrap();
-        let report = group.shutdown(Duration::from_millis(10), Duration::from_secs(1)).await;
+        let report = group
+            .shutdown(Duration::from_millis(10), Duration::from_secs(1))
+            .await;
         assert!(report.forced);
         assert_eq!(report.pending, 0);
         assert_eq!(report.counts.cancelled, 1);
@@ -157,9 +164,13 @@ mod tests {
     #[tokio::test]
     async fn distinguishes_errors_and_panics() {
         let mut group = TaskGroup::new(2);
-        group.spawn(|_| async { Err(io::Error::other("test")) }).unwrap();
+        group
+            .spawn(|_| async { Err(io::Error::other("test")) })
+            .unwrap();
         group.spawn(|_| async { panic!("test panic") }).unwrap();
-        let report = group.shutdown(Duration::from_secs(1), Duration::from_secs(1)).await;
+        let report = group
+            .shutdown(Duration::from_secs(1), Duration::from_secs(1))
+            .await;
         assert_eq!(report.pending, 0);
         assert_eq!(report.counts.failed, 1);
         assert_eq!(report.counts.panicked, 1);
