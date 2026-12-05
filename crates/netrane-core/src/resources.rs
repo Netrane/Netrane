@@ -35,16 +35,21 @@ impl Budget {
     }
 
     pub fn try_acquire(&self) -> Option<Permit> {
-        self.inner
-            .active
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |active| {
-                if active < self.inner.limit {
-                    Some(active + 1)
-                } else {
-                    None
-                }
-            })
-            .ok()?;
+        let mut active = self.inner.active.load(Ordering::Acquire);
+        loop {
+            if active >= self.inner.limit {
+                return None;
+            }
+            match self.inner.active.compare_exchange_weak(
+                active,
+                active + 1,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            ) {
+                Ok(_) => break,
+                Err(observed) => active = observed,
+            }
+        }
         Some(Permit {
             inner: Arc::clone(&self.inner),
         })
