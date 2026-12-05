@@ -24,3 +24,4 @@ jobs:
       - uses: actions/checkout@v4
       - run: docker build -t netrane:ci .
       - run: docker run --rm --cap-drop=ALL --read-only netrane:ci capabilities
+      - run: docker run --rm --cap-drop=ALL --read-only netrane:ci settings auto --driverless
