@@ -1,6 +1,7 @@
 //! Async network primitives shared by future modules.
 use crate::net::SocketTimeouts;
 use crate::resources::{Budget, Permit};
+use crate::statistics::{NetworkSnapshot, NetworkStats};
 use std::future::Future;
 use std::io;
 use std::net::SocketAddr;
@@ -28,6 +29,7 @@ pub struct AsyncSocketManager {
     budget: Budget,
     token: CancellationToken,
     timeouts: SocketTimeouts,
+    stats: NetworkStats,
 }
 
 impl AsyncSocketManager {
@@ -43,7 +45,12 @@ impl AsyncSocketManager {
             budget,
             token,
             timeouts,
+            stats: NetworkStats::default(),
         })
+    }
+
+    pub fn statistics(&self) -> NetworkSnapshot {
+        self.stats.snapshot()
     }
 
     fn acquire(&self) -> io::Result<Permit> {
@@ -63,10 +70,12 @@ impl AsyncSocketManager {
             TcpStream::connect(address),
         )
         .await?;
+        self.stats.tcp_opened();
         Ok(AsyncTcp {
             stream,
             token: self.token.clone(),
             timeouts: self.timeouts,
+            stats: self.stats.clone(),
             _permit: permit,
         })
     }
@@ -74,10 +83,12 @@ impl AsyncSocketManager {
     pub async fn bind_udp(&self, address: SocketAddr) -> io::Result<AsyncUdp> {
         let permit = self.acquire()?;
         let socket = bounded(&self.token, self.timeouts.connect, UdpSocket::bind(address)).await?;
+        self.stats.udp_opened();
         Ok(AsyncUdp {
             socket,
             token: self.token.clone(),
             timeouts: self.timeouts,
+            stats: self.stats.clone(),
             _permit: permit,
         })
     }
@@ -87,17 +98,22 @@ pub struct AsyncTcp {
     stream: TcpStream,
     token: CancellationToken,
     timeouts: SocketTimeouts,
+    stats: NetworkStats,
     _permit: Permit,
 }
 
 impl AsyncTcp {
     pub async fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
-        bounded(&self.token, self.timeouts.read, self.stream.read(buffer)).await
+        let bytes = bounded(&self.token, self.timeouts.read, self.stream.read(buffer)).await?;
+        self.stats.read(bytes);
+        Ok(bytes)
     }
 
     /// May write only part of the buffer. Callers must handle partial writes.
     pub async fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
-        bounded(&self.token, self.timeouts.write, self.stream.write(buffer)).await
+        let bytes = bounded(&self.token, self.timeouts.write, self.stream.write(buffer)).await?;
+        self.stats.written(bytes);
+        Ok(bytes)
     }
 }
 
@@ -105,6 +121,7 @@ pub struct AsyncUdp {
     socket: UdpSocket,
     token: CancellationToken,
     timeouts: SocketTimeouts,
+    stats: NetworkStats,
     _permit: Permit,
 }
 
@@ -114,21 +131,25 @@ impl AsyncUdp {
     }
 
     pub async fn recv_from(&self, buffer: &mut [u8]) -> io::Result<(usize, SocketAddr)> {
-        bounded(
+        let result = bounded(
             &self.token,
             self.timeouts.read,
             self.socket.recv_from(buffer),
         )
-        .await
+        .await?;
+        self.stats.read(result.0);
+        Ok(result)
     }
 
     pub async fn send_to(&self, buffer: &[u8], target: SocketAddr) -> io::Result<usize> {
-        bounded(
+        let bytes = bounded(
             &self.token,
             self.timeouts.write,
             self.socket.send_to(buffer, target),
         )
-        .await
+        .await?;
+        self.stats.written(bytes);
+        Ok(bytes)
     }
 }
 
@@ -154,6 +175,10 @@ mod tests {
         let mut buffer = [0; 1];
         assert_eq!(connection.read(&mut buffer).await.unwrap(), 1);
         assert_eq!(&buffer, b"x");
+        assert_eq!(connection.write(b"y").await.unwrap(), 1);
+        assert_eq!(manager.statistics().tcp_opened, 1);
+        assert_eq!(manager.statistics().bytes_read, 1);
+        assert_eq!(manager.statistics().bytes_written, 1);
         let read = connection.read(&mut buffer);
         tokio::pin!(read);
         tokio::select! {
@@ -192,6 +217,46 @@ mod tests {
         drop(sender);
         drop(receiver);
         assert_eq!(budget.active(), 0);
+        assert_eq!(
+            manager.statistics(),
+            NetworkSnapshot {
+                udp_opened: 2,
+                bytes_read: 1,
+                bytes_written: 1,
+                ..NetworkSnapshot::default()
+            }
+        );
+    }
+
+    #[tokio::test]
+    async fn ipv6_loopback_if_available() {
+        let listener = match TcpListener::bind("[::1]:0").await {
+            Ok(listener) => listener,
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    io::ErrorKind::AddrNotAvailable | io::ErrorKind::Unsupported
+                ) =>
+            {
+                return;
+            }
+            Err(error) => panic!("IPv6 bind failed: {error}"),
+        };
+        let manager = AsyncSocketManager::new(
+            Budget::new(1),
+            CancellationToken::new(),
+            SocketTimeouts::default(),
+        )
+        .unwrap();
+        let mut connection = manager
+            .connect_tcp(listener.local_addr().unwrap())
+            .await
+            .unwrap();
+        let (mut peer, _) = listener.accept().await.unwrap();
+        peer.write_all(b"6").await.unwrap();
+        let mut buffer = [0; 1];
+        assert_eq!(connection.read(&mut buffer).await.unwrap(), 1);
+        assert_eq!(&buffer, b"6");
     }
 
     #[tokio::test]
